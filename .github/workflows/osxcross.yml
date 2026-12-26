@@ -1,93 +1,107 @@
-name: Build osxcross
+name: Build osxcross for Debian 13
 
 on:
   repository_dispatch:
   workflow_dispatch:
     inputs:
+      llvm_version:
+        description: 'LLVM/Clang version from apt.llvm.org (e.g., 22, 23, 24)'
+        required: false
+        default: '23'
       ssh:
         description: 'SSH connection to Actions'
         required: false
         default: 'false'
-      clean:
-        description: 'Clean Cache'
-        required: false
-        default: 'false'
-  push:
-    branches:
-      - main
-    paths:
-      - 'open.config'
 
 env:
-  REPO_URL: https://github.com/coolsnowwolf/lede.git
-  ROOTFS_URL: https://github.com/cstkingkey/build/releases/download/rootfs-2023.06.22
-  CLANG_URL: https://github.com/cstkingkey/build/releases/download/clang-release%2F17.x-2024.05.19-0107/clang.tar.xz
-  MAC_SDK_URL: https://github.com/cstkingkey/MacOSX-SDK/releases/download/v1.0/
-  CMAKE_VERSION: 3.26.4
+  # 默认 LLVM 版本，也可在 workflow_dispatch 界面动态修改
+  DEFAULT_LLVM_VERSION: '23'
+  MAC_SDK_URL: https://github.com/cstkingkey/MacOSX-SDK/releases/download/v1.0/MacOSX13.1.sdk.tar.xz
 
 jobs:
   build:
-    runs-on: ubuntu-26.04
-
-    strategy:
-      fail-fast: false
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
 
     steps:
-    - name: Checkout
-      uses: actions/checkout@main
-    
-    - name: Checkout osxcross
-      uses: actions/checkout@v3
-      with:
-        repository: tpoechtrager/osxcross
-        path: osxcross
+      - name: Set LLVM version
+        id: vars
+        run: |
+          LLVM_VER="${{ inputs.llvm_version || env.DEFAULT_LLVM_VERSION }}"
+          echo "LLVM_VER=${LLVM_VER}" >> "$GITHUB_ENV"
+          echo "Using LLVM version: ${LLVM_VER}"
 
-    - name: Initialization environment
-      id: env
-      run: |
-        sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        sudo -E apt-get -qq update
-        sudo -E apt-get -qq install git patch python libssl-dev lzma-dev libxml2-dev liblzma5 bzip2 cpio libbz2-1.0 zlib1g-dev
-        wget $CLANG_URL
-        wget $MAC_SDK_URL/MacOSX13.1.sdk.tar.xz
-        sudo tar xf clang.tar.xz -C /usr/local/
-        mv MacOSX13.1.sdk.tar.xz osxcross/tarballs/
-        echo "::set-output name=status::success"
+      - name: Install base dependencies and LLVM ${{ env.LLVM_VER }}
+        run: |
+          apt-get update && apt-get install -y --no-install-recommends \
+            ca-certificates curl wget gnupg git patch python3 make cmake \
+            uuid-dev libssl-dev liblzma-dev libxml2-dev libbz2-dev zlib1g-dev \
+            tar xz-utils bzip2 cpio
 
-    - name: SSH connection to Actions
-      uses: P3TERX/ssh2actions@v1.0.0
-      if: (github.event.inputs.ssh == 'true' && github.event.inputs.ssh  != 'false') || contains(github.event.action, 'ssh')
-      env:
-        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          # 添加 apt.llvm.org GPG 密钥与 Trixie 软件源
+          wget -qO- https://llvm.org | tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+          cat <<EOF > /etc/apt/sources.list.d/llvm.sources
+          Types: deb
+          URIs: http://apt.llvm.org/trixie/
+          Suites: llvm-toolchain-trixie-${LLVM_VER}
+          Components: main
+          Signed-By: /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+          EOF
 
-    - name: Build and package
-      id: build
-      if: steps.env.outputs.status == 'success' && !cancelled()
-      run: |
-        cd osxcross
-        sudo UNATTENDED=1 TARGET_DIR=/usr/local/osxcross ./build.sh
-        cd /usr/local/
-        sudo tar cJf osxcross.tar.xz ./osxcross
-        echo "ROOTFS=$PWD/osxcross.tar.xz" >> $GITHUB_ENV
-        echo "::set-output name=status::success"
+          apt-get update && apt-get install -y --no-install-recommends \
+            clang-${LLVM_VER} \
+            llvm-${LLVM_VER} \
+            llvm-${LLVM_VER}-dev \
+            lld-${LLVM_VER} \
+            libclang-${LLVM_VER}-dev \
+            libclang-rt-${LLVM_VER}-dev
 
-    - name: Create tag
-      id: tag
-      if: steps.build.outputs.status == 'success' && !cancelled()
-      run: |
-        touch release.txt
-        echo "osxcross" >> release.txt
-        echo "::set-output name=release_tag::osxcross-$(date +"%Y.%m.%d")"
-        echo "::set-output name=status::success"
+          # 注册无版本号的默认命令，确保 OSXCross 构建脚本和生成的 wrapper 能直接调用 clang / llvm-config / ld.lld
+          update-alternatives --install /usr/bin/clang clang /usr/bin/clang-${LLVM_VER} 100 \
+            --slave /usr/bin/clang++ clang++ /usr/bin/clang++-${LLVM_VER} \
+            --slave /usr/bin/llvm-config llvm-config /usr/bin/llvm-config-${LLVM_VER} \
+            --slave /usr/bin/llvm-ar llvm-ar /usr/bin/llvm-ar-${LLVM_VER} \
+            --slave /usr/bin/llvm-ranlib llvm-ranlib /usr/bin/llvm-ranlib-${LLVM_VER} \
+            --slave /usr/bin/llvm-nm llvm-nm /usr/bin/llvm-nm-${LLVM_VER} \
+            --slave /usr/bin/llvm-objdump llvm-objdump /usr/bin/llvm-objdump-${LLVM_VER} \
+            --slave /usr/bin/llvm-strip llvm-strip /usr/bin/llvm-strip-${LLVM_VER} \
+            --slave /usr/bin/lld lld /usr/bin/lld-${LLVM_VER} \
+            --slave /usr/bin/ld.lld ld.lld /usr/bin/ld.lld-${LLVM_VER}
 
-    - name: Release
-      uses: softprops/action-gh-release@v1
-      if: steps.tag.outputs.status == 'success' && !cancelled()
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        tag_name: ${{ steps.tag.outputs.release_tag }}
-        body_path: release.txt
-        files: |
-          ${{ env.ROOTFS }}
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Checkout osxcross
+        uses: actions/checkout@v4
+        with:
+          repository: tpoechtrager/osxcross
+          path: osxcross
+
+      - name: Download macOS SDK
+        run: |
+          wget -q "$MAC_SDK_URL" -O osxcross/tarballs/MacOSX13.1.sdk.tar.xz
+
+      - name: SSH connection to Actions
+        uses: P3TERX/ssh2actions@v1.0.0
+        if: ${{ inputs.ssh == 'true' || contains(github.event.action, 'ssh') }}
+        env:
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+
+      - name: Build and package OSXCross
+        run: |
+          cd osxcross
+          BUILD_FLAVOR=llvm UNATTENDED=1 TARGET_DIR=/usr/local/osxcross ./build.sh
+          cd /usr/local
+          tar cJf "${{ github.workspace }}/osxcross-debian13-llvm${LLVM_VER}.tar.xz" ./osxcross
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: osxcross-debian13-llvm${{ env.LLVM_VER }}-${{ github.run_number }}
+          name: OSXCross Debian 13 (LLVM ${{ env.LLVM_VER }}, #${{ github.run_number }})
+          body: "OSXCross built natively on Debian 13 (Trixie) using LLVM/Clang ${{ env.LLVM_VER }} and MacOSX13.1 SDK."
+          files: osxcross-debian13-llvm${{ env.LLVM_VER }}.tar.xz
