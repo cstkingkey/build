@@ -69,9 +69,12 @@ jobs:
             --slave /usr/bin/llvm-nm llvm-nm /usr/bin/llvm-nm-${LLVM_VER} \
             --slave /usr/bin/llvm-objdump llvm-objdump /usr/bin/llvm-objdump-${LLVM_VER} \
             --slave /usr/bin/llvm-strip llvm-strip /usr/bin/llvm-strip-${LLVM_VER} \
+            --slave /usr/bin/llvm-libtool-darwin llvm-libtool-darwin /usr/bin/llvm-libtool-darwin-${LLVM_VER} \
+            --slave /usr/bin/llvm-lipo llvm-lipo /usr/bin/llvm-lipo-${LLVM_VER} \
             --slave /usr/bin/lld lld /usr/bin/lld-${LLVM_VER} \
             --slave /usr/bin/ld.lld ld.lld /usr/bin/ld.lld-${LLVM_VER} \
             --slave /usr/bin/ld64.lld ld64.lld /usr/bin/ld64.lld-${LLVM_VER}
+
 
       - name: Checkout repository
         uses: actions/checkout@v4
