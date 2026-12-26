@@ -39,14 +39,17 @@ jobs:
             uuid-dev libssl-dev liblzma-dev libxml2-dev libbz2-dev zlib1g-dev \
             tar xz-utils bzip2 cpio
 
-          # 添加 apt.llvm.org GPG 密钥与 Trixie 软件源
-          wget -qO- https://llvm.org | tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+          # 添加 apt.llvm.org GPG 密钥与 Trixie 软件
+          mkdir -p /etc/apt/keyrings
+          curl -fsSL https://llvm.org -o /etc/apt/keyrings/apt.llvm.org.asc
+          test -s /etc/apt/keyrings/apt.llvm.org.asc
+
           cat <<EOF > /etc/apt/sources.list.d/llvm.sources
           Types: deb
-          URIs: http://apt.llvm.org/trixie/
+          URIs: https://llvm.org
           Suites: llvm-toolchain-trixie-${LLVM_VER}
           Components: main
-          Signed-By: /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+          Signed-By: /etc/apt/keyrings/apt.llvm.org.asc
           EOF
 
           apt-get update && apt-get install -y --no-install-recommends \
