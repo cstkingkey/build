@@ -93,12 +93,23 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
 
-      - name: Build and package OSXCross
+      - name: Build and package OSXCross with compiler-rt
         run: |
+          set -e
+          WORKSPACE_DIR="$PWD"
+          export PATH="/usr/local/osxcross/bin:$PATH"
+
           cd osxcross
           BUILD_FLAVOR=llvm UNATTENDED=1 TARGET_DIR=/usr/local/osxcross ./build.sh
-          cd /usr/local
-          tar cJf "${{ github.workspace }}/osxcross-debian13-llvm${LLVM_VER}.tar.xz" ./osxcross
+
+          # 编译并自动安装 macOS compiler-rt 到当前 Clang 资源目录
+          ENABLE_COMPILER_RT_INSTALL=1 ./build_compiler_rt.sh
+
+          # 定位 Clang 资源目录并把生成的 darwin 运行时库与 sanitizer 头文件一并打包
+          CLANG_RES_DIR=$(clang -print-resource-dir)
+          tar cJf "${WORKSPACE_DIR}/osxcross-debian13-llvm${LLVM_VER}.tar.xz" \
+            -C /usr/local osxcross \
+            -C "$CLANG_RES_DIR" lib/darwin include/sanitizer
 
       - name: Release
         uses: softprops/action-gh-release@v2
