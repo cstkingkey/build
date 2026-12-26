@@ -41,12 +41,12 @@ jobs:
 
           # 添加 apt.llvm.org GPG 密钥与 Trixie 软件
           mkdir -p /etc/apt/keyrings
-          curl -fsSL https://llvm.org -o /etc/apt/keyrings/apt.llvm.org.asc
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /etc/apt/keyrings/apt.llvm.org.asc
           test -s /etc/apt/keyrings/apt.llvm.org.asc
 
           cat <<EOF > /etc/apt/sources.list.d/llvm.sources
           Types: deb
-          URIs: https://llvm.org
+          URIs: http://apt.llvm.org/trixie/
           Suites: llvm-toolchain-trixie-${LLVM_VER}
           Components: main
           Signed-By: /etc/apt/keyrings/apt.llvm.org.asc
